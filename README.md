@@ -1,1 +1,1 @@
-# loi
+# Loi programming language
