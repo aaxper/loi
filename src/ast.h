@@ -17,7 +17,16 @@ struct Builtin {
 struct FunctionCall {
     struct Expression *callee;
     struct RawList *args;
-    int returns_object;
+};
+struct VirtualCall {
+    struct Expression *callee;
+    struct RawList *args;
+};
+
+struct Assignment {
+    struct Expression *target;
+    struct Expression *value;
+    char *op;
 };
 
 struct BinaryOperation {
@@ -58,6 +67,8 @@ enum ExpressionType {
     VAR,
     BUILTIN,
     CALL,
+    VIRTUAL_CALL,
+    ASSIGNMENT,
     BIN_OP,
     MEMBER,
     INDEX,
@@ -65,7 +76,7 @@ enum ExpressionType {
     DEREF,
     RAW_LIST,
     TUPLE,
-    ARRAY
+    ARRAY,
 };
 struct Expression {
     enum ExpressionType type;
@@ -75,6 +86,8 @@ struct Expression {
         struct VariableAccess *var;
         struct Builtin *builtin;
         struct FunctionCall *call;
+        struct VirtualCall *virtual_call;
+        struct Assignment *assignment;
         struct BinaryOperation *bin_op;
         struct MemberAccess *member;
         struct IndexAccess *index;
@@ -84,11 +97,15 @@ struct Expression {
         struct Tuple *tuple;
         struct Array *array;
     };
+    int start_pos;
+    int end_pos;
 };
 
 struct Variable {
     char *name;
     struct Expression *type;
+    struct Expression *value;
+    int is_variadic;
     int is_private;
 };
 
@@ -132,7 +149,9 @@ enum LineType {
     IF,
     WHILE,
     FOR,
-    RETURN
+    RETURN,
+    BREAK,
+    CONTINUE
 };
 struct Line {
     enum LineType type;
@@ -149,9 +168,10 @@ struct Object {
     int is_private;
     char *name;
     int num_args;
-    struct Variable **args;
+    struct Variable **params;
     struct Line *header;
     struct Body *body;
 };
 
 void free_body(struct Body *);
+void free_expr(struct Expression *);

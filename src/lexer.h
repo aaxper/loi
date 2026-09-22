@@ -10,6 +10,7 @@ enum TokenType {
     IN,
     END,
     COMMENT,
+    PATH,
 };
 
 struct Token {
@@ -20,10 +21,13 @@ struct Token {
 };
 
 extern struct Token *tok;
-extern struct Token *next_tok;
-
+// skips comments
+struct Token *peek(int);
+// does not skip inline comments
+struct Token *peek_next();
 void init_lexer(char *);
-void clear_lexer();
+void free_lexer();
+// skips comments
 void get_next_tok();
 
 char *stringify_token(struct Token *);

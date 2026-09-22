@@ -2,7 +2,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 void free_expr(struct Expression *expr) {
     if (expr->type == NUM_LIT) {
@@ -20,6 +19,18 @@ void free_expr(struct Expression *expr) {
         free(expr->call->args->elements);
         free(expr->call->args);
         free(expr->call);
+    } else if (expr->type == VIRTUAL_CALL) {
+        free_expr(expr->virtual_call->callee);
+        for (int i = 0; i < expr->virtual_call->args->len; i++)
+            free_expr(expr->virtual_call->args->elements[i]);
+        free(expr->virtual_call->args->elements);
+        free(expr->virtual_call->args);
+        free(expr->virtual_call);
+    } else if (expr->type == ASSIGNMENT) {
+        free_expr(expr->assignment->target);
+        free_expr(expr->assignment->value);
+        free(expr->assignment->op);
+        free(expr->assignment);
     } else if (expr->type == BIN_OP) {
         free(expr->bin_op->op);
         free_expr(expr->bin_op->left);
@@ -86,33 +97,37 @@ void free_line(struct Line *line) {
     } else if (line->type == RETURN) {
         free_expr(line->return_stmt->value);
         free(line->return_stmt);
-    } else {
-        // Internal error: Unknown expression - ast.c
+    } else if (line->type != CONTINUE && line->type != BREAK) {
+        // Internal error: Unknown line - ast.c
         printf("Error: Internal error UN-LI:AST:%d\n", line->type);
         exit(1);
     }
     free(line);
 }
 void free_body(struct Body *body) {
-    for (int i = 0; i < body->num_includes; i++)
-        free(body->includes[i]);
     free(body->includes);
     for (int i = 0; i < body->num_variables; i++) {
         free(body->variables[i]->name);
+        free(body->variables[i]->value);
         free(body->variables[i]->type);
     }
     free(body->variables);
     for (int i = 0; i < body->num_objects; i++) {
         free(body->objects[i]->name);
         for (int j = 0; j < body->objects[i]->num_args; j++) {
-            free(body->objects[i]->args[j]->name);
-            free(body->objects[i]->args[j]->type);
+            free(body->objects[i]->params[j]->name);
+            if (body->objects[i]->params[j]->type) free_expr(body->objects[i]->params[j]->type);
+            if (body->objects[i]->params[j]->value) free_expr(body->objects[i]->params[j]->value);
+            free(body->objects[i]->params[j]);
         }
-        free(body->objects[i]->args);
-        free_line(body->objects[i]->header);
+        free(body->objects[i]->params);
+        if (body->objects[i]->header) {
+            free_line(body->objects[i]->header);
+        }
         free_body(body->objects[i]->body);
         free(body->objects[i]);
     }
+    free(body->objects);
     for (int i = 0; i < body->num_lines; i++)
         free_line(body->lines[i]);
     free(body->lines);
