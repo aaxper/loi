@@ -1,47 +1,13 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
+int argc;
+char **argv;
+
 #include "ast.h"
-#include "lexer.h"
-#include "parser.h"
+#include "file_handler.h"
+#include "interpreter.h"
 
-char *read_file(const char *name) {
-    char *content = NULL;
-    long length;
-    FILE *f = fopen(name, "r");
-
-    if (!f) {
-        fprintf(stderr, "Error: Could not open file %s\n", name);
-        return NULL;
-    }
-
-    if (fseek(f, 0, SEEK_END) != 0) {
-        fprintf(stderr, "Error: Could not seek to end of file %s\n", name);
-        fclose(f);
-        return NULL;
-    }
-
-    length = ftell(f);
-    if (length < 0) {
-        fprintf(stderr, "Error: Could not determine file size for %s\n", name);
-        fclose(f);
-        return NULL;
-    }
-
-    if (fseek(f, 0, SEEK_SET) != 0) {
-        fprintf(stderr, "Error: Could not seek to beginning of file %s\n", name);
-        fclose(f);
-        return NULL;
-    }
-
-    content = malloc(length + 1);
-    fread(content, 1, length, f);
-
-    content[length] = '\0';
-    fclose(f);
-    return content;
-}
 void print_help() {
     printf(
         "\
@@ -50,7 +16,10 @@ Usage: loi [flags] [path] \n\
 ");
 }
 
-int main(int argc, char *argv[]) {
+int main(int _argc, char *_argv[]) {
+    argc = _argc;
+    argv = _argv;
+
 #ifndef DEBUG
     if (argc == 1) {
         print_help();
@@ -73,15 +42,11 @@ int main(int argc, char *argv[]) {
 #endif
     }
 
-    char *source = read_file(input_path);
-    if (source == NULL) return 1;
-    init_lexer(source);
+    struct Body *body = body_from_path(input_path);
+    struct Expression *result = execute_body(body);
+    free_expr(result);
 
-    struct Body *body = parse_body(0);
-
-    free_body(body);
-    free_lexer();
-    free(source);
+    free_files();
 
     return 0;
 }

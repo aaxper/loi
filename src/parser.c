@@ -1,20 +1,24 @@
 #include "parser.h"
 
+#include <stdbit.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "ast.h"
 #include "lexer.h"
+#include "interpreter.h"
 
 extern char *source;
+
+extern int argc;
+extern char **argv;
 
 int global_counter = 0;
 
 // Operator precedences
 // Assume infix and left associative unless otherwise specified
 // 2000: .
-// 1300: * &                          (prefix)
 // 1200: [] () {}
 // 1100: - !                          (prefix)
 // 1000: ^                            (right associative)
@@ -27,12 +31,13 @@ int global_counter = 0;
 //  300: and or
 //  200: -> => = += -= *= /= %= ^=    (right associative)
 //  100: :                            (right associative)
-//  1: ,
+//    1: ,
+// plus some others that are in the docs but i dont feel like adding to the list
 char *prefix_ops[] = {"*", "&", "-", "!"};
 int prefix_precs[] = {1300, 1300, 1100, 1100};
-char *infix_ops[] = {"..", "+", "-", "*", "/", "%", "^", "<<", ">>", "==", "!=", "<", ">", "<=", ">=", ".", ",", ":", "=", "+=", "-=", "*=", "/=", "%=", "^=", "->", "=>", "[", "(", "{", "and", "or"};
-int infix_prec[] = {600, 700, 700, 800, 800, 800, 1000, 900, 900, 400, 400, 500, 500, 500, 500, 2000, 1, 100, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 1200, 1200, 300, 300};
-int infix_right_assoc[] = {0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0};
+char *infix_ops[] = {"..", "+", "-", "*", "/", "%", "^", "<<", ">>", "==", "!=", "<", ">", "<=", ">=", ".", ",", ":", "=", "+=", "-=", "*=", "/=", "%=", "^=", "->", "=>", "[", "(", "{", "and", "or", ".*", "?"};
+int infix_prec[] = {600, 700, 700, 800, 800, 800, 1000, 900, 900, 400, 400, 500, 500, 500, 500, 2000, 1, 100, 200, 200, 200, 200, 200, 200, 200, 200, 200, 1200, 1200, 1200, 300, 300, 2000, 2000};
+int infix_right_assoc[] = {0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
 
 int get_operator_precedence(const char *op, int is_prefix) {
     if (is_prefix) {
@@ -58,7 +63,7 @@ int is_operator_right_assoc(const char *op) {
     return 0;
 }
 
-char *builtins[] = {"str", "num", "void", "type"};
+char *builtins[] = {"string", "num", "void", "type", "bool", "argv"};
 int is_builtin(char *id) {
     int len = strlen(id);
     // Check for "int" or "uint" followed by digits
@@ -212,8 +217,9 @@ struct RawList *parse_args(struct Body *body) {
     if (tok->type == OP && tok->len == 1 && (tok->value[0] == ')' || tok->value[0] == '}'))
         return calloc(1, sizeof(struct RawList));
     struct Expression *args = parse_expression(0, body, 0);
-    struct RawList *args_list = malloc(sizeof(struct RawList));
+    struct RawList *args_list;
     if (args->type != RAW_LIST) {
+        args_list = malloc(sizeof(struct RawList));
         args_list->len = 1;
         args_list->elements = malloc(sizeof(struct Expression *));
         args_list->elements[0] = args;
@@ -244,7 +250,7 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
             binop->op = malloc(2);
             strcpy(binop->op, "-");
             struct NumberLiteral *num_lit = malloc(sizeof(struct NumberLiteral));
-            num_lit->value = "0";
+            num_lit->value = 0;
             left->type = NUM_LIT;
             left->num_lit = num_lit;
             left->end_pos = left->start_pos;
@@ -264,7 +270,7 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
             binop->op = malloc(3);
             strcpy(binop->op, "==");
             struct NumberLiteral *num_lit = malloc(sizeof(struct NumberLiteral));
-            num_lit->value = "0";
+            num_lit->value = 0;
             left->type = NUM_LIT;
             left->num_lit = num_lit;
             left->start_pos = left->start_pos;
@@ -285,57 +291,111 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
         left->type = NUM_LIT;
         left->end_pos = tok->pos + tok->len - 1;
         struct NumberLiteral *num_lit = malloc(sizeof(struct NumberLiteral));
-        num_lit->value = tok->value;
+        num_lit->value = atof(tok->value);
         left->num_lit = num_lit;
         get_next_tok();
     } else if (tok->type == STR) {
         left->type = STR_LIT;
         left->end_pos = tok->pos + tok->len - 1;
         struct StringLiteral *str_lit = malloc(sizeof(struct StringLiteral));
-        str_lit->value = tok->value;
+        uint32_t size = strlen(tok->value) - 2;
+        str_lit->value = malloc(stdc_bit_ceil(size + 1) * sizeof(char));
+        strncpy(str_lit->value, tok->value + 1, size);
+        str_lit->value[size] = '\0';
         left->str_lit = str_lit;
         get_next_tok();
     } else if (tok->type == ID) {
         if (is_builtin(tok->value)) {
-            left->type = BUILTIN;
-            left->end_pos = tok->pos + tok->len - 1;
-            struct Builtin *builtin = malloc(sizeof(struct Builtin));
-            builtin->name = tok->value;
-            left->builtin = builtin;
+            if (!strcmp(tok->value, "void")) {
+                left->type = VOID;
+                left->end_pos = tok->pos + tok->len - 1;
+            } else if (!strcmp(tok->value, "bool")) {
+                left->type = NUM_LIT;
+                left->end_pos = tok->pos + tok->len - 1;
+                left->num_lit = malloc(sizeof(struct NumberLiteral));
+                left->num_lit->value = 0;
+            } else if (!strcmp(tok->value, "num")) {
+                left->type = NUM_LIT;
+                left->end_pos = tok->pos + tok->len - 1;
+                left->num_lit = malloc(sizeof(struct NumberLiteral));
+                left->num_lit->value = 0;
+            } else if (!strcmp(tok->value, "string")) {
+                left->type = STR_LIT;
+                left->end_pos = tok->pos + tok->len - 1;
+                left->str_lit = malloc(sizeof(struct StringLiteral));
+                left->str_lit->value = strdup("");
+            } else if (!strcmp(tok->value, "argv")) {
+                left->type = ARRAY;
+                left->end_pos = tok->pos + tok->len - 1;
+                left->array = malloc(sizeof(struct Array));
+                left->array->content = malloc(sizeof(struct RawList));
+                left->array->content->len = argc - 1;
+                left->array->content->elements = malloc(stdc_bit_ceil((uint64_t)argc - 1) * sizeof(struct Expression));
+                for (int i = 0; i < argc - 1; i++) {
+                    left->array->content->elements[i] = malloc(sizeof(struct Expression));
+                    left->array->content->elements[i]->type = STR_LIT;
+                    left->array->content->elements[i]->str_lit = malloc(sizeof(struct StringLiteral));
+                    uint64_t len = strlen(argv[i + 1]) + 1;
+                    left->array->content->elements[i]->str_lit->value = malloc(len);
+                    memcpy(left->array->content->elements[i]->str_lit->value, argv[i + 1], len);
+                }
+            } else {
+                left->type = BUILTIN;
+                left->end_pos = tok->pos + tok->len - 1;
+                struct Builtin *builtin = malloc(sizeof(struct Builtin));
+                builtin->name = strdup(tok->value);
+                left->builtin = builtin;
+            }
             get_next_tok();
         } else {
             left->type = VAR;
             left->end_pos = tok->pos + tok->len - 1;
             struct VariableAccess *var = malloc(sizeof(struct VariableAccess));
-            var->name = tok->value;
+            var->name = strdup(tok->value);
+            var->cache_idx = -1;
+            cache_var(body, var);
             left->var = var;
             get_next_tok();
         }
     } else {
         error_unexpected_token(tok, "expression");
     }
-    // Infix operator
+    // Infix or postfix operator
     while (tok->type == OP) {
         char *op = malloc(tok->len + 1);
         strcpy(op, tok->value);
         int prec = get_operator_precedence(op, 0);
         if (prec > min_prec) {
             if (prec == 2000) {
-                // Member access
-                get_next_tok();
-                free(op);
-                struct MemberAccess *member = malloc(sizeof(struct MemberAccess));
-                member->object = left;
-                if (tok->type != ID)
-                    error_unexpected_token(tok, "identifier");
-                member->member = strdup(tok->value);
-                struct Expression *expr = malloc(sizeof(struct Expression));
-                expr->type = MEMBER;
-                expr->member = member;
-                expr->start_pos = left->start_pos;
-                expr->end_pos = tok->pos + tok->len - 1;
-                left = expr;
-                get_next_tok();
+                // Member access or refection query
+                if (tok->len == 2 || tok->value[0] == '?') {
+                    // Reflection query
+                    struct Query *query = malloc(sizeof(struct Query));
+                    query->target = left;
+                    query->all = tok->len == 2;
+                    struct Expression *expr = malloc(sizeof(struct Expression));
+                    expr->type = QUERY;
+                    expr->query = query;
+                    expr->start_pos = left->start_pos;
+                    expr->end_pos = tok->pos + tok->len - 1;
+                    get_next_tok();
+                    free(op);
+                    left = expr;
+                } else {
+                    // Member access
+                    get_next_tok();
+                    free(op);
+                    struct MemberAccess *member = malloc(sizeof(struct MemberAccess));
+                    member->object = left;
+                    member->is_direct = tok->type == ID;
+                    member->member = parse_expression(2000, body, indent_depth);
+                    struct Expression *expr = malloc(sizeof(struct Expression));
+                    expr->type = MEMBER;
+                    expr->member = member;
+                    expr->start_pos = left->start_pos;
+                    expr->end_pos = tok->pos + tok->len - 1;
+                    left = expr;
+                }
             } else if (prec == 200) {
                 // Assignment or lambda
                 if (tok->len == 1 || op[1] == '=') {
@@ -351,6 +411,32 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
                     expr->start_pos = left->start_pos;
                     expr->end_pos = assignment->value->end_pos;
                     left = expr;
+                    if (assignment->target->type == VAR && cache_var(body, assignment->target->var) == NULL) {
+                        if (body->num_variables % 8 == 0)
+                            body->variables = realloc(body->variables, (body->num_variables + 8) * sizeof(struct Variable *));
+                        struct Variable *var = malloc(sizeof(struct Variable));
+                        var->is_private = true;
+                        var->name = strdup(assignment->target->var->name);
+                        var->value = malloc(sizeof(struct Expression));
+                        var->value->type = VOID;
+                        body->variables[body->num_variables++] = var;
+                    } else if (assignment->target->type == RAW_LIST || assignment->target->type == TUPLE) {
+                        struct RawList *list;
+                        if (assignment->target->type == RAW_LIST) list = assignment->target->raw_list;
+                        else if (assignment->target->type == TUPLE) list = assignment->target->tuple->content;
+                        for (int i = 0; i < list->len; i++) {
+                            if (list->elements[i]->type == VAR  && cache_var(body, list->elements[i]->var) == NULL) {
+                                if (body->num_variables % 8 == 0)
+                                    body->variables = realloc(body->variables, (body->num_variables + 8) * sizeof(struct Variable *));
+                                struct Variable *var = malloc(sizeof(struct Variable));
+                                var->is_private = true;
+                                var->name = strdup(list->elements[i]->var->name);
+                                var->value = malloc(sizeof(struct Expression));
+                                var->value->type = VOID;
+                                body->variables[body->num_variables++] = var;
+                            }
+                        }
+                    }
                 } else {
                     // Lambda
                     free(op);
@@ -375,17 +461,18 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
 
                     if (is_inline) {
                         obj->body = calloc(1, sizeof(struct Body));
+                        obj->body->owner = body;
                         obj->body->num_lines = 1;
                         obj->body->lines = malloc(sizeof(struct Line *));
                         struct Line *line = malloc(sizeof(struct Line));
                         line->type = RETURN;
                         struct Return *ret = malloc(sizeof(struct Return));
-                        ret->value = parse_expression(0, body, indent_depth);
+                        ret->value = parse_expression(0, obj->body, indent_depth);
                         line->return_stmt = ret;
                         obj->body->lines[0] = line;
                     } else {
                         maybe_consume_newline(1);
-                        obj->body = parse_body(indent_depth + 1);
+                        obj->body = parse_body(indent_depth + 1, body);
                     }
 
                     // Parse args for lambda from expression
@@ -409,15 +496,23 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
                     obj->params = malloc(sizeof(struct Variable *) * args_list->len);
                     for (int i = 0; i < args_list->len; i++) {
                         if (args_list->elements[i]->type != VAR) error_unexpected_token(lambda_tok, "variable in arg list");
-                        struct Variable *param = malloc(sizeof(struct Variable));
-                        param->is_private = 0;
-                        param->is_variadic = 0;
-                        param->name = strdup(args_list->elements[i]->var->name);
-                        param->type = NULL;
-                        param->value = NULL;
+                        struct Variable *var = malloc(sizeof(struct Variable));
+                        var->is_private = 0;
+                        var->is_variadic = 0;
+                        var->name = args_list->elements[i]->var->name;
+                        args_list->elements[i]->var->name = NULL;
+                        var->value = malloc(sizeof(struct Expression));
+                        var->value->type = VOID;
+                        struct VariableAccess *param = malloc(sizeof(struct VariableAccess));
+                        param->cache_idx = -1;
+                        param->name = var->name;
+                        cache_var(obj->body, param);
+                        if (obj->body->num_variables % 8 == 0)
+                            obj->body->variables = realloc(obj->body->variables, (obj->body->num_variables + 8) * sizeof(struct Variable *));
+                        obj->body->variables[obj->body->num_variables++] = var;
+                        obj->body->cache_vals[param->cache_idx] = var;
                         obj->params[i] = param;
-                        free(args_list->elements[i]->var);
-                        free(args_list->elements[i]);
+                        free_expr(args_list->elements[i]);
                     }
                     free(args_list->elements);
                     free(args_list);
@@ -426,10 +521,23 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
                     body->objects[body->num_objects] = obj;
                     body->num_objects++;
 
+                    if (body->num_variables % 8 == 0)
+                        body->variables = realloc(body->variables, (body->num_variables + 8) * sizeof(struct Variable *));
+                    struct Variable *lambda_var = malloc(sizeof(struct Variable));
+                    lambda_var->is_private = true;
+                    lambda_var->is_variadic = false;
+                    lambda_var->name = strdup(obj->name);
+                    lambda_var->value = malloc(sizeof(struct Expression));
+                    lambda_var->value->type = OBJECT;
+                    lambda_var->value->object = duplicate_obj(obj);
+                    body->variables[body->num_variables++] = lambda_var;
+
                     left = malloc(sizeof(struct Expression));
                     left->type = VAR;
                     left->var = malloc(sizeof(struct VariableAccess));
-                    left->var->name = obj->name;
+                    left->var->name = strdup(obj->name);
+                    left->var->cache_idx = -1;
+                    cache_var(body,left->var);
                     left->start_pos = start_pos;
                     left->end_pos = tok->pos + tok->len - 1;
                 }
@@ -488,10 +596,11 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
                 raw_list->len = 1;
                 raw_list->elements = malloc(sizeof(struct Expression *));
                 raw_list->elements[0] = left;
+                int buf = 1;
                 while (tok->type == OP && tok->len == 1 && tok->value[0] == ',') {
                     get_next_tok();
-                    struct Expression *next = parse_expression(101, body, indent_depth);
-                    raw_list->elements = realloc(raw_list->elements, (raw_list->len + 1) * sizeof(struct Expression *));
+                    struct Expression *next = parse_expression(2, body, indent_depth);
+                    if (raw_list->len == buf) raw_list->elements = realloc(raw_list->elements, (buf *= 2) * sizeof(struct Expression *));
                     raw_list->elements[raw_list->len] = next;
                     raw_list->len++;
                 }
@@ -526,13 +635,13 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
 
 // Determines if the current line is the beginning of an object definition
 int is_obj_def() {
-    if (tok->type == ID && (peek(1)->type == ID || peek(1)->type == LINE || (peek(1)->type == OP && peek(1)->len == 1 && peek(1)->value[0] == '|')))
+    if (tok->type == ID && (peek(1)->type == ID || peek(1)->type == LINE || (peek(1)->type == OP && peek(1)->len == 1 && (peek(1)->value[0] == '|' || peek(1)->value[0] == ';'))))
         return 1;
     if (tok->type == OP && tok->len == 1 && tok->value[0] == '(' && peek(1)->type == ID) {
         struct Token *next = peek(2);
         if (next->type == OP && next->len == 1 && strcmp(next->value, ")") == 0) {
             next = peek(3);
-            if (next->type == ID || next->type == LINE || (next->type == OP && next->len == 1 && next->value[0] == '|'))
+            if (next->type == ID || next->type == LINE || (next->type == OP && next->len == 1 && (peek(1)->value[0] == '|' || peek(1)->value[0] == ';')))
                 return 1;
         }
     }
@@ -548,6 +657,14 @@ void maybe_consume_newline(int consume_newline) {
     }
 }
 
+void parse_into_body(int, struct Body *);
+
+bool is_else(int indent) {
+    for (int i = 0; i < indent; i++) if (peek(i)->type != IN) return false;
+    struct Token *t = peek(indent);
+    return t->type == KEY && strcmp(t->value, "else") == 0;
+}
+
 struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
     if (tok->type == KEY) {
         if (strcmp(tok->value, "return") == 0) {
@@ -556,7 +673,8 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
             line->type = RETURN;
             struct Return *ret = malloc(sizeof(struct Return));
             get_next_tok();
-            ret->value = parse_expression(0, body, indent);
+            if (tok->type != LINE && tok->type != END) ret->value = parse_expression(0, body, indent);
+            else ret->value = NULL;
             line->return_stmt = ret;
             maybe_consume_newline(consume_newline);
             return line;
@@ -579,7 +697,7 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
             get_next_tok();
             if (tok->type != PATH)
                 error_unexpected_token(tok, "file name");
-            char *include_name = tok->value;
+            char *include_name = strdup(tok->value);
             get_next_tok();
             maybe_consume_newline(consume_newline);
             if (body->num_includes % 8 == 0)
@@ -597,14 +715,14 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
             if (tok->type != LINE)
                 error_unexpected_token(tok, "newline");
             get_next_tok();
-            if_stmt->body = parse_body(indent + 1);
+            if_stmt->body = parse_body(indent + 1, body);
             struct IfElse *if_else = malloc(sizeof(struct IfElse));
             if_else->num_branches = 1;
             if_else->branches = malloc(sizeof(struct IfStatement *));
             if_else->branches[0] = if_stmt;
             // Find branches
-            while (tok->type == KEY && strcmp(tok->value, "else") == 0) {
-                get_next_tok();
+            while (is_else(indent)) {
+                for (int i = 0; i <= indent; i++) get_next_tok();
                 if (tok->type == KEY && strcmp(tok->value, "if") == 0) {
                     // Else if branch
                     if_stmt = malloc(sizeof(struct IfStatement));
@@ -613,7 +731,7 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
                     if (tok->type != LINE)
                         error_unexpected_token(tok, "newline");
                     get_next_tok();
-                    if_stmt->body = parse_body(indent + 1);
+                    if_stmt->body = parse_body(indent + 1, body);
                     if_else->branches = realloc(if_else->branches, (if_else->num_branches + 1) * sizeof(struct IfStatement *));
                     if_else->branches[if_else->num_branches] = if_stmt;
                     if_else->num_branches++;
@@ -621,7 +739,7 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
                     // Final else branch
                     if_stmt = malloc(sizeof(struct IfStatement));
                     struct NumberLiteral *num_lit = malloc(sizeof(struct NumberLiteral));
-                    num_lit->value = "1";
+                    num_lit->value = 1;
                     struct Expression *cond = malloc(sizeof(struct Expression));
                     cond->type = NUM_LIT;
                     cond->num_lit = num_lit;
@@ -629,7 +747,7 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
                     if (tok->type != LINE)
                         error_unexpected_token(tok, "newline");
                     get_next_tok();
-                    if_stmt->body = parse_body(indent + 1);
+                    if_stmt->body = parse_body(indent + 1, body);
                     if_else->branches = realloc(if_else->branches, (if_else->num_branches + 1) * sizeof(struct IfStatement *));
                     if_else->branches[if_else->num_branches] = if_stmt;
                     if_else->num_branches++;
@@ -647,7 +765,7 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
             if (tok->type != LINE)
                 error_unexpected_token(tok, "newline");
             get_next_tok();
-            while_loop->body = parse_body(indent + 1);
+            while_loop->body = parse_body(indent + 1, body);
             line->while_loop = while_loop;
             return line;
         } else if (strcmp(tok->value, "for") == 0) {
@@ -658,15 +776,30 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
             struct Expression *iterator = parse_expression(0, body, indent);
             if (iterator->type != BIN_OP || strcmp(iterator->bin_op->op, ":") != 0)
                 error_unexpected_token(tok, "expression pair");
-            for_loop->iterator = iterator->bin_op->left;
+            if (iterator->bin_op->left->type != VAR) {
+                fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Cannot iterate with non-variable '\x1b[31m%s\x1b[0m'\n", expr_to_str(iterator->bin_op->left, body));
+                exit(1);
+            }
+            for_loop->iterator = iterator->bin_op->left->var;
+            if (body->num_variables % 8 == 0)
+                body->variables = realloc(body->variables, (body->num_variables + 8) * sizeof(struct Variable *));
+            struct Variable *iter_var = malloc(sizeof(struct Variable));
+            iter_var->is_private = true;
+            iter_var->is_variadic = false;
+            iter_var->name = strdup(for_loop->iterator->name);
+            iter_var->value = malloc(sizeof(struct Expression));
+            iter_var->value->type = VOID;
+            body->variables[body->num_variables++] = iter_var;
             for_loop->iterable = iterator->bin_op->right;
+            free(iterator->bin_op->left);
             free(iterator->bin_op->op);
             free(iterator->bin_op);
             free(iterator);
             if (tok->type != LINE)
                 error_unexpected_token(tok, "newline");
             get_next_tok();
-            for_loop->body = parse_body(indent + 1);
+            for_loop->body = parse_body(indent + 1, body);
+            cache_var(for_loop->body, for_loop->iterator);
             line->for_loop = for_loop;
             return line;
         }
@@ -680,6 +813,10 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
         obj->num_args = 0;
         obj->params = NULL;
         obj->header = NULL;
+        obj->body = calloc(1, sizeof(struct Body));
+        obj->body->owner = body;
+        obj->body->num_lines = 0;
+        obj->body->lines = malloc(8 * sizeof(struct Line *));
 
         // Parse object name
         if (tok->type == OP) {
@@ -706,36 +843,38 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
             if (tok->type != ID)
                 error_unexpected_token(tok, "parameter name");
             obj->params = realloc(obj->params, (obj->num_args + 1) * sizeof(struct Variable *));
-            struct Variable *param = malloc(sizeof(struct Variable));
-            param->name = strdup(tok->value);
-            param->type = NULL;
-            param->value = NULL;
-            param->is_variadic = 0;
-            param->is_private = 0;
-            get_next_tok();
+            struct Variable *arg = malloc(sizeof(struct Variable));
+            arg->name = strdup(tok->value);
+            arg->value = NULL;
+            arg->is_variadic = false;
+            arg->is_private = false;
+            if (obj->body->num_variables % 8 == 0)
+                obj->body->variables = realloc(obj->body->variables, (obj->body->num_variables + 8) * sizeof(struct Variable *));
+            obj->body->variables[obj->body->num_variables++] = arg;
 
-            // Parse type (optional)
-            if (tok->type == OP && tok->value[0] == '[') {
-                get_next_tok();
-                // Parse type
-                param->type = parse_expression(0, body, indent);
-                if (tok->type != OP || tok->len != 1 || tok->value[0] != ']')
-                    error_unexpected_token(tok, "']'");
-                get_next_tok();
-            }
+            get_next_tok();
 
             // Parse .. for variadics (optional)
             if (tok->type == OP && tok->len == 2 && !strcmp(tok->value, "..")) {
-                param->is_variadic = 1;
+                arg->is_variadic = 1;
                 get_next_tok();
             }
 
             // Parse default value (optional)
             if (tok->type == OP && tok->value[0] == '=') {
                 get_next_tok();
-                param->value = parse_expression(1100, body, indent);
+                struct Expression *arg_value = parse_expression(1100, obj->body, indent);
+                arg->value = duplicate_expr(arg_value);
+                free_expr(arg_value);
+            } else {
+                arg->value = malloc(sizeof(struct Expression));
+                arg->value->type = VOID;
             }
 
+            struct VariableAccess *param = malloc(sizeof(struct VariableAccess));
+            param->name = arg->name;
+            param->cache_idx = -1;
+            cache_var(obj->body, param);
             obj->params[obj->num_args] = param;
             obj->num_args++;
         }
@@ -745,43 +884,34 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
             get_next_tok();
             struct Line *header = parse_line(indent + 1, obj->body, 0);
             obj->header = header;
+            for (int i = 0; i < obj->body->num_variables; i++) obj->body->variables[i]->is_private = false;
         }
 
         // Parse body
         if (tok->type == OP && tok->len == 1 && tok->value[0] == ';') {
             get_next_tok();
-            if (tok->type != LINE)
-                error_unexpected_token(tok, "newline");
-            get_next_tok();
-
-            obj->body = malloc(sizeof(struct Body));
-            obj->body->num_includes = 0;
-            obj->body->includes = NULL;
-            obj->body->num_variables = 0;
-            obj->body->variables = NULL;
-            obj->body->num_objects = 0;
-            obj->body->objects = NULL;
-            obj->body->num_lines = 0;
-            obj->body->lines = NULL;
+            maybe_consume_newline(1);
         } else {
             if (tok->type != LINE)
                 error_unexpected_token(tok, "newline");
             get_next_tok();
-            int num_includes = obj->body->num_includes;
-            char **includes = obj->body->includes;
-            obj->body = parse_body(indent + 1);
-            // Prepend includes from parent body to object body
-            if (num_includes > 0) {
-                obj->body->includes = realloc(obj->body->includes, (obj->body->num_includes + num_includes) * sizeof(char *));
-                memmove(obj->body->includes + num_includes, obj->body->includes, obj->body->num_includes * sizeof(char *));
-                memcpy(obj->body->includes, includes, num_includes * sizeof(char *));
-                obj->body->num_includes += num_includes;
-            }
+            parse_into_body(indent + 1, obj->body);
         }
 
         body->objects = realloc(body->objects, (body->num_objects + 1) * sizeof(struct Object *));
         body->objects[body->num_objects] = obj;
         body->num_objects++;
+
+        if (body->num_variables % 8 == 0)
+            body->variables = realloc(body->variables, (body->num_variables + 8) * sizeof(struct Variable *));
+        struct Variable *var = malloc(sizeof(struct Variable));
+        var->is_private = false;
+        var->name = strdup(obj->name);
+        var->value = malloc(sizeof(struct Expression));
+        var->value->type = OBJECT;
+        var->value->object = duplicate_obj(obj);
+        body->variables[body->num_variables] = var;
+        body->num_variables++;
 
         return NULL;
     }
@@ -789,7 +919,7 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
     struct Line *line = malloc(sizeof(struct Line));
     line->type = EXPRESSION;
     line->expression = parse_expression(0, body, indent);
-    maybe_consume_newline(consume_newline);
+    if (peek(-1)->type != LINE) maybe_consume_newline(consume_newline);
     return line;
 }
 
@@ -802,18 +932,9 @@ int has_indent(int indent) {
     return 1;
 }
 
-struct Body *parse_body(int indent) {
-    struct Body *body = malloc(sizeof(struct Body));
-    body->num_includes = 0;
-    body->includes = NULL;
-    body->num_variables = 0;
-    body->variables = NULL;
-    body->num_objects = 0;
-    body->objects = NULL;
-
+// Assumes 8 lines allocated
+void parse_into_body(int indent, struct Body *body) {
     int buf_size = 8;
-    body->num_lines = 0;
-    body->lines = malloc(buf_size * sizeof(struct Line *));
     while (has_indent(indent)) {
         for (int i = 0; i < indent; i++)
             get_next_tok();
@@ -827,6 +948,13 @@ struct Body *parse_body(int indent) {
             body->num_lines++;
         }
     }
+}
 
+struct Body *parse_body(int indent, struct Body *owner) {
+    struct Body *body = calloc(1, sizeof(struct Body));
+    body->owner = owner;
+    body->num_lines = 0;
+    body->lines = malloc(8 * sizeof(struct Line *));
+    parse_into_body(indent, body);
     return body;
 }

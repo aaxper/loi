@@ -17,21 +17,17 @@
                 in
                     pkgs.stdenv.mkDerivation {
                         pname = "loi";
-                        version = "0.0.1";
+                        version = "0.1.0";
                         src = ./.;
-                        buildInputs = with pkgs; [
-                        ];
-                        nativeBuildInputs = with pkgs; [
-                            gnumake
-                            gcc
-                        ];
+                        buildInputs = with pkgs; [];
+                        nativeBuildInputs = with pkgs; [ gnumake gcc ];
                     };
             });
             devShells = forAllSystems (system:
                 let pkgs = nixpkgs.legacyPackages.${system}; in {
                     default = pkgs.mkShell {
                         name = "loi-dev";
-                        nativeBuildInputs = with pkgs; [ gnumake gcc ];
+                        nativeBuildInputs = with pkgs; [ gnumake gcc lldb valgrind clang-tools ];
                         shellHook = ''
                             export PATH="$PWD/bin:$PATH"
                         '';

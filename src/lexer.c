@@ -1,6 +1,7 @@
 #include "lexer.h"
 
 #include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,7 +85,7 @@ int is_keyword(const char *str) {
     return 0;
 }
 
-const char operators[] = {')', '}', ']', ';', '(', '{', '[', '+', '-', '*', '/', '%', '=', '!', '<', '>', '^', ',', '|', ':', '.'};
+const char operators[] = {')', '}', ']', ';', '(', '{', '[', '+', '-', '*', '/', '%', '=', '!', '<', '>', '^', ',', '|', ':', '.', '?'};
 int is_operator(char c) {
     for (unsigned int i = 0; i < sizeof(operators) / sizeof(operators[0]); i++)
         if (c == operators[i])
@@ -118,7 +119,7 @@ void clear_last_line() {
 void handle_line(struct Token **token, int *i) {
     if (all_tokens_len == 0) return;
     struct Token *last_tok = all_tokens[all_tokens_len - 1];
-    if (last_tok->type == OP && is_operator(*(last_tok->value)) > 4 && !(last_tok->len == 2 && last_tok->value[0] == '=' && last_tok->value[1] == '>'))
+    if (last_tok->type == OP && is_operator(*(last_tok->value)) > 4 && !(last_tok->len == 2 && ((last_tok->value[0] == '=' && last_tok->value[1] == '>') || (last_tok->value[0] == '.' && last_tok->value[1] == '*'))) && strcmp(last_tok->value, "?"))
         return;
 
     (*token)->type = LINE;
@@ -222,13 +223,35 @@ void get_tokens() {
         } else if (source[i] == '"') {
             token->type = STR;
 
-            do i++;
-            while (source[i] && source[i] != '"');
+            token->value = malloc(8);
+            token->value[0] = '"';
+            uint32_t buf = 8;
+            uint32_t len = 1;
+            i++;
+            while (source[i] && source[i] != '"') {
+                if (source[i] && source[i + 1] && source[i] == '\\') {
+                    i++;
+                    switch (source[i]) {
+                        case '\\': token->value[len] = '\\'; break;
+                        case '"': token->value[len] = '"'; break;
+                        case 'n': token->value[len] = '\n'; break;
+                        case 'a': token->value[len] = '\a'; break;
+                        case 'b': token->value[len] = '\b'; break;
+                        case 'f': token->value[len] = '\f'; break;
+                        case 'r': token->value[len] = '\r'; break;
+                        case 't': token->value[len] = '\t'; break;
+                        case 'v': token->value[len] = '\v'; break;
+                        case 'e': token->value[len] = '\x1b'; break;
+                        default: token->value[len] = source[i];
+                    }
+                } else token->value[len] = source[i];
+                len++;
+                i++;
+                if (len + 1 >= buf) token->value = realloc(token->value, buf *= 2);
+            }
             token->len = ++i - token->pos;
-
-            token->value = malloc(token->len + 1);
-            memcpy(token->value, &source[token->pos], token->len);
-            token->value[token->len] = '\0';
+            token->value[len] = '"';
+            token->value[len + 1] = '\0';
         } else if (('0' <= source[i] && source[i] <= '9') || source[i] == '.') {
             token->type = NUM;
 
@@ -241,7 +264,7 @@ void get_tokens() {
 
             if (token->len == 1 && hasDecimal) {
                 token->type = OP;
-                if (source[i] && source[i] == '.') {
+                if (source[i] && (source[i] == '.' || source[i] == '*')) {
                     token->len = 2;
                     i++;
                 }
@@ -319,24 +342,24 @@ void get_tokens() {
                 }
             }
 
-            printf("\x1b[31;1mERROR:\x1b[0;22m Unknown character \x1b[31m%c\x1b[0m at line %d, column %d\n", source[i], line, col);
+            fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Unknown character \x1b[31m%c\x1b[0m at line %d, column %d\n", source[i], line, col);
             // Print line, coloring unexpected token red
-            printf("       \x1b[36m%d\x1b[0m | \x1b[1m", line);
+            fprintf(stderr, "       \x1b[36m%d\x1b[0m | \x1b[1m", line);
             while (index < i && (source[index] == ' ' || source[index] == '\t'))
                 index++;
             while (index < i) {
                 putchar(source[index]);
                 index++;
             }
-            printf("\x1b[31m");
+            fprintf(stderr, "\x1b[31m");
             putchar(source[index]);
             index++;
-            printf("\x1b[0;1m");
+            fprintf(stderr, "\x1b[0;1m");
             while (source[index] && source[index] != '\n') {
                 putchar(source[index]);
                 index++;
             }
-            printf("\n\x1b[22m");
+            fprintf(stderr, "\n\x1b[22m");
 
             exit(1);
         }
@@ -364,6 +387,10 @@ void print_tokens() {
 
 void init_lexer(char *src) {
     source = src;
+    all_tokens_len = 0;
+    all_tokens_total_len = 0;
+    indent = NULL;
+    token_index = 1;
 
     get_tokens();
 
@@ -385,6 +412,7 @@ void free_lexer() {
 }
 
 struct Token *peek(int n) {
+    if (n < 0) return all_tokens[token_index + n - 1];
     for (int i = 0; i < n - 1; i++)
         if (all_tokens[token_index + i]->type == COMMENT)
             n++;

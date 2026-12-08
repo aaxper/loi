@@ -1,7 +1,8 @@
 #pragma once
 
+#include <stdint.h>
 struct NumberLiteral {
-    char *value;
+    double value;
 };
 struct StringLiteral {
     char *value;
@@ -9,6 +10,7 @@ struct StringLiteral {
 
 struct VariableAccess {
     char *name;
+    int64_t cache_idx;
 };
 struct Builtin {
     char *name;
@@ -36,18 +38,12 @@ struct BinaryOperation {
 };
 struct MemberAccess {
     struct Expression *object;
-    char *member;
+    struct Expression *member;
+    bool is_direct;
 };
 struct IndexAccess {
     struct Expression *object;
     struct Expression *index;
-};
-
-struct Reference {
-    struct Expression *object;
-};
-struct Dereference {
-    struct Expression *object;
 };
 
 struct RawList {
@@ -61,6 +57,11 @@ struct Array {
     struct RawList *content;
 };
 
+struct Query {
+    struct Expression *target;
+    bool all;
+};
+
 enum ExpressionType {
     NUM_LIT,
     STR_LIT,
@@ -72,11 +73,16 @@ enum ExpressionType {
     BIN_OP,
     MEMBER,
     INDEX,
-    REF,
-    DEREF,
     RAW_LIST,
     TUPLE,
     ARRAY,
+    QUERY,
+    OBJECT,
+    VOID,
+    EMPTY,
+    _BREAK,
+    _CONTINUE,
+    _RETURN,
 };
 struct Expression {
     enum ExpressionType type;
@@ -91,11 +97,11 @@ struct Expression {
         struct BinaryOperation *bin_op;
         struct MemberAccess *member;
         struct IndexAccess *index;
-        struct Reference *ref;
-        struct Dereference *deref;
         struct RawList *raw_list;
         struct Tuple *tuple;
         struct Array *array;
+        struct Query *query;
+        struct Object *object;
     };
     int start_pos;
     int end_pos;
@@ -103,13 +109,14 @@ struct Expression {
 
 struct Variable {
     char *name;
-    struct Expression *type;
     struct Expression *value;
     int is_variadic;
     int is_private;
 };
 
 struct Body {
+    struct Body *owner;
+    bool has_includes;
     int num_includes;
     char **includes;
     int num_variables;
@@ -118,6 +125,9 @@ struct Body {
     struct Object **objects;
     int num_lines;
     struct Line **lines;
+    char **cache_keys;
+    struct Variable **cache_vals;
+    uint32_t cache_size;
 };
 
 struct IfStatement {
@@ -135,7 +145,7 @@ struct While {
 };
 
 struct For {
-    struct Expression *iterator;
+    struct VariableAccess *iterator;
     struct Expression *iterable;
     struct Body *body;
 };
@@ -168,10 +178,15 @@ struct Object {
     int is_private;
     char *name;
     int num_args;
-    struct Variable **params;
+    struct VariableAccess **params;
     struct Line *header;
     struct Body *body;
 };
 
-void free_body(struct Body *);
+void free_obj(struct Object *, bool);
+void free_body(struct Body *, bool);
 void free_expr(struct Expression *);
+
+struct Object *duplicate_obj(struct Object *);
+struct Body *duplicate_body(struct Body *);
+struct Expression *duplicate_expr(struct Expression *);
