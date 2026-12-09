@@ -864,8 +864,9 @@ struct Line *parse_line(int indent, struct Body *body, int consume_newline) {
             if (tok->type == OP && tok->value[0] == '=') {
                 get_next_tok();
                 struct Expression *arg_value = parse_expression(1100, obj->body, indent);
-                arg->value = duplicate_expr(arg_value);
-                free_expr(arg_value);
+                struct Result value = eval_expr(arg_value, obj->body);
+                if (!value.is_new) value.value = duplicate_expr(value.value);
+                arg->value = value.value;
             } else {
                 arg->value = malloc(sizeof(struct Expression));
                 arg->value->type = VOID;
