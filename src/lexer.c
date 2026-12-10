@@ -85,7 +85,7 @@ int is_keyword(const char *str) {
     return 0;
 }
 
-const char operators[] = {')', '}', ']', ';', '(', '{', '[', '+', '-', '*', '/', '%', '=', '!', '<', '>', '^', ',', '|', ':', '.', '?'};
+const char operators[] = {')', '}', ']', ';', '(', '{', '[', '+', '-', '*', '/', '%', '=', '!', '<', '>', '^', ',', '|', ':', '.', '?', '&', '~'};
 int is_operator(char c) {
     for (unsigned int i = 0; i < sizeof(operators) / sizeof(operators[0]); i++)
         if (c == operators[i])

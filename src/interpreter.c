@@ -718,6 +718,9 @@ struct Result eval_expr(struct Expression *expr, struct Body *body) {
                 case '<': DO_NUM_BIN_OP(<);
                 case '>': DO_NUM_BIN_OP(>);
                 case '%': DO_NUM_OP((int64_t) left.value->num_lit->value % (int64_t)right.value->num_lit->value);
+                case '&': DO_NUM_OP((int64_t) left.value->num_lit->value & (int64_t)right.value->num_lit->value);
+                case '|': DO_NUM_OP((int64_t) left.value->num_lit->value | (int64_t)right.value->num_lit->value);
+                case '~': DO_NUM_OP((int64_t) left.value->num_lit->value ^ (int64_t)right.value->num_lit->value);
                 case '^': DO_NUM_OP(pow(left.value->num_lit->value, right.value->num_lit->value));
             } else if (!strcmp(expr->bin_op->op, "==")) { DO_NUM_BIN_OP(==);
             } else if (!strcmp(expr->bin_op->op, "!=")) { DO_NUM_BIN_OP(!=);
