@@ -119,7 +119,7 @@ void free_body(struct Body *body, bool from_expr) {
         free(body->variables[i]);
     };
     free(body->variables);
-    for (int i = 0; i < body->num_objects; i++) free_obj(body->objects[i], from_expr || (body->has_includes && i >= body->num_objects - body->num_includes));
+    for (int i = 0; i < body->num_objects; i++) free_obj(body->objects[i], from_expr || body->objects[i]->body->owner != body);
     free(body->objects);
     if (from_expr) {
         for (int i = 0; i < body->num_lines; i++) {

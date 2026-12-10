@@ -52,7 +52,7 @@ void resolve_includes(struct Body *body) {
                 body->variables = realloc(body->variables, stdc_bit_ceil((uint32_t)body->num_variables + 1) * sizeof(struct Variable *));
             body->variables[body->num_variables] = malloc(sizeof(struct Variable));
             body->variables[body->num_variables]->is_private = false;
-            body->variables[body->num_variables]->name = include->variables[j]->name;
+            body->variables[body->num_variables]->name = strdup(include->variables[j]->name);
             body->variables[body->num_variables]->value = duplicate_expr(include->variables[j]->value);
             body->num_variables++;
         }
@@ -329,6 +329,8 @@ struct Expression *eval_call(struct Expression *callee, struct RawList *args, bo
                 free(str);
             }
             if (!strcmp(callee->var->name, "println")) fputs("\n", file);
+
+            fflush(file);
 
             if (file_loc != -1) fclose(file);
 
