@@ -882,6 +882,15 @@ struct Result eval_expr(struct Expression *expr, struct Body *body) {
                 if (evaled.is_new) free_expr(evaled.value);
                 return (struct Result){result, true};
             }
+        } else if (evaled.value->type == STR_LIT) {
+            if (!strcmp(member, "len")) {
+                struct Expression *result = malloc(sizeof(struct Expression));
+                result->type = NUM_LIT;
+                result->num_lit = malloc(sizeof(struct NumberLiteral));
+                result->num_lit->value = strlen(evaled.value->str_lit->value);
+                if (evaled.is_new) free_expr(evaled.value);
+                return (struct Result){result, true};
+            }
         }
         fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Cannot access member '%s' of non-object '\x1b[31m%s\x1b[0m'\n", member, expr_to_str(evaled.value, body));
         exit(1);
