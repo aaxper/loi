@@ -895,6 +895,17 @@ struct Result eval_expr(struct Expression *expr, struct Body *body) {
                 result->num_lit->value = strlen(evaled.value->str_lit->value);
                 if (evaled.is_new) free_expr(evaled.value);
                 return (struct Result){result, true};
+            } else if (!strcmp(member, "ascii")) {
+                struct Expression *result = malloc(sizeof(struct Expression));
+                result->type = NUM_LIT;
+                result->num_lit = malloc(sizeof(struct NumberLiteral));
+                if (strlen(evaled.value->str_lit->value) != 1) {
+                    fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m String input to .ascii must have length 1\n");
+                    exit(1);
+                }
+                result->num_lit->value = evaled.value->str_lit->value[0];
+                if (evaled.is_new) free_expr(evaled.value);
+                return (struct Result){result, true};
             }
         }
         fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Cannot access member '%s' of non-object '\x1b[31m%s\x1b[0m'\n", member, expr_to_str(evaled.value, body));
