@@ -63,7 +63,7 @@ int is_operator_right_assoc(const char *op) {
     return 0;
 }
 
-char *builtins[] = {"string", "num", "void", "type", "bool", "argv"};
+char *builtins[] = {"string", "num", "void", "type", "bool", "argv", "true", "false"};
 int is_builtin(char *id) {
     int len = strlen(id);
     // Check for "int" or "uint" followed by digits
@@ -319,6 +319,16 @@ struct Expression *parse_expression(int min_prec, struct Body *body, int indent_
                 left->end_pos = tok->pos + tok->len - 1;
                 left->num_lit = malloc(sizeof(struct NumberLiteral));
                 left->num_lit->value = 0;
+            } else if (!strcmp(tok->value, "false")) {
+                left->type = NUM_LIT;
+                left->end_pos = tok->pos + tok->len - 1;
+                left->num_lit = malloc(sizeof(struct NumberLiteral));
+                left->num_lit->value = 0;
+            } else if (!strcmp(tok->value, "true")) {
+                left->type = NUM_LIT;
+                left->end_pos = tok->pos + tok->len - 1;
+                left->num_lit = malloc(sizeof(struct NumberLiteral));
+                left->num_lit->value = 1;
             } else if (!strcmp(tok->value, "string")) {
                 left->type = STR_LIT;
                 left->end_pos = tok->pos + tok->len - 1;
