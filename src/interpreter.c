@@ -230,10 +230,10 @@ struct LValue eval_lvalue(struct Expression *expr, struct Body *body, bool allow
                 if (!((*lvalue.value)->object->body->variables[i]->is_private || strcmp(member, (*lvalue.value)->object->body->variables[i]->name))) {
                     return (struct LValue) { .value = &(*lvalue.value)->object->body->variables[i]->value, .len = 1 };
                 }
-            fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Cannot resolve member access '\x1b[31m%s\x1b[0m' in object %s (is it private...?)\n", member, expr_to_str(*lvalue.values[0], body));
+            fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Cannot resolve member access '\x1b[31m%s\x1b[0m' in object %s (is it private...?)\n", member, expr_to_str(*lvalue.value, body));
             exit(1);
         }
-        fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Cannot access member '%s' of non-object '\x1b[31m%s\x1b[0m'\n", member, expr_to_str(*lvalue.values[0], body));
+        fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Cannot access member '%s' of non-object '\x1b[31m%s\x1b[0m'\n", member, expr_to_str(*lvalue.value, body));
         exit(1);
     } else if (expr->type == INDEX) {
         struct LValue lvalue = eval_lvalue(expr->index->object, body, false);
@@ -571,6 +571,36 @@ struct Result eval_expr(struct Expression *expr, struct Body *body) {
         return (struct Result){ dup, true };
     } else if (expr->type == BIN_OP) {
         char *op = expr->bin_op->op;
+
+        if (!strcmp(expr->bin_op->op, "or")) {
+            if (expr_to_bool(expr->bin_op->left, body)) {
+                struct Expression *new = malloc(sizeof(struct Expression));
+                new->type = NUM_LIT;
+                new->num_lit = malloc(sizeof(struct NumberLiteral));
+                new->num_lit->value = 1;
+                return (struct Result){ new, true };
+            }
+            struct Expression *new = malloc(sizeof(struct Expression));
+            new->type = NUM_LIT;
+            new->num_lit = malloc(sizeof(struct NumberLiteral));
+            new->num_lit->value = expr_to_bool(expr->bin_op->right, body);
+            return (struct Result){ new, true };
+        }
+        if (!strcmp(expr->bin_op->op, "and")) {
+            if (!expr_to_bool(expr->bin_op->left, body)) {
+                struct Expression *new = malloc(sizeof(struct Expression));
+                new->type = NUM_LIT;
+                new->num_lit = malloc(sizeof(struct NumberLiteral));
+                new->num_lit->value = 0;
+                return (struct Result){ new, true };
+            }
+            struct Expression *new = malloc(sizeof(struct Expression));
+            new->type = NUM_LIT;
+            new->num_lit = malloc(sizeof(struct NumberLiteral));
+            new->num_lit->value = expr_to_bool(expr->bin_op->right, body);
+            return (struct Result){ new, true };
+        }
+
         struct Result left  = eval_expr(expr->bin_op->left, body);
         struct Result right = eval_expr(expr->bin_op->right, body);
         if (strlen(op) == 1 && op[0] == '+') {
@@ -712,7 +742,7 @@ struct Result eval_expr(struct Expression *expr, struct Body *body) {
             }
         }
         if (left.value->type == NUM_LIT && right.value->type == NUM_LIT) {
-            if (strlen(expr->bin_op->op) == 1) switch (expr->bin_op->op[0]) {
+            if (strlen(op) == 1) switch (op[0]) {
                 case '+': DO_NUM_BIN_OP(+);
                 case '-': DO_NUM_BIN_OP(-);
                 case '*': DO_NUM_BIN_OP(*);
@@ -724,15 +754,13 @@ struct Result eval_expr(struct Expression *expr, struct Body *body) {
                 case '|': DO_NUM_OP((int64_t) left.value->num_lit->value | (int64_t)right.value->num_lit->value);
                 case '~': DO_NUM_OP((int64_t) left.value->num_lit->value ^ (int64_t)right.value->num_lit->value);
                 case '^': DO_NUM_OP(pow(left.value->num_lit->value, right.value->num_lit->value));
-            } else if (!strcmp(expr->bin_op->op, "==")) { DO_NUM_BIN_OP(==);
-            } else if (!strcmp(expr->bin_op->op, "!=")) { DO_NUM_BIN_OP(!=);
-            } else if (!strcmp(expr->bin_op->op, "<=")) { DO_NUM_BIN_OP(<=);
-            } else if (!strcmp(expr->bin_op->op, ">=")) { DO_NUM_BIN_OP(>=);
-            } else if (!strcmp(expr->bin_op->op, "<<")) { DO_NUM_OP((int64_t) left.value->num_lit->value << (int64_t)right.value->num_lit->value);
-            } else if (!strcmp(expr->bin_op->op, ">>")) { DO_NUM_OP((int64_t) left.value->num_lit->value >> (int64_t)right.value->num_lit->value);
-            } else if (!strcmp(expr->bin_op->op, "or")) { DO_NUM_OP((int64_t) left.value->num_lit->value || (int64_t)right.value->num_lit->value);
-            } else if (!strcmp(expr->bin_op->op, "and")) { DO_NUM_OP((int64_t) left.value->num_lit->value && (int64_t)right.value->num_lit->value);
-            } else if (!strcmp(expr->bin_op->op, "..")) {
+            } else if (!strcmp(op, "==")) { DO_NUM_BIN_OP(==);
+            } else if (!strcmp(op, "!=")) { DO_NUM_BIN_OP(!=);
+            } else if (!strcmp(op, "<=")) { DO_NUM_BIN_OP(<=);
+            } else if (!strcmp(op, ">=")) { DO_NUM_BIN_OP(>=);
+            } else if (!strcmp(op, "<<")) { DO_NUM_OP((int64_t) left.value->num_lit->value << (int64_t)right.value->num_lit->value);
+            } else if (!strcmp(op, ">>")) { DO_NUM_OP((int64_t) left.value->num_lit->value >> (int64_t)right.value->num_lit->value);
+            } else if (!strcmp(op, "..")) {
                 int64_t l = left.value->num_lit->value;
                 int64_t r = right.value->num_lit->value;
                 struct Expression *new = malloc(sizeof(struct Expression));
