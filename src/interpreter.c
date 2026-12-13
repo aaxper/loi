@@ -1141,6 +1141,7 @@ struct Expression *execute_body(struct Body *body) {
             }
             struct RawList *list;
             struct Result iterable = eval_expr(line->for_loop->iterable, body);
+            if (!iterable.is_new) iterable.value = duplicate_expr(iterable.value);
             if (iterable.value->type == RAW_LIST) list = iterable.value->raw_list;
             else if (iterable.value->type == TUPLE) list = iterable.value->tuple->content;
             else if (iterable.value->type == ARRAY) list = iterable.value->array->content;
