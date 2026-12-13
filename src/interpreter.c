@@ -421,6 +421,20 @@ struct Expression *eval_call(struct Expression *callee, struct RawList *args, bo
             result->str_lit->value = malloc(stdc_bit_ceil(len));
             memcpy(result->str_lit->value, val, len);
             return result;
+        } else if (!strcmp(callee->var->name, "is_list")) {
+            if (args->len != 1) {
+                fprintf(stderr, "\x1b[31;1mERROR:\x1b[0;22m Function 'is_list' takes exactly one argument\n");
+                exit(1);
+            }
+
+            struct Expression *result = malloc(sizeof(struct Expression));
+            result->type = NUM_LIT;
+            result->num_lit = malloc(sizeof(struct NumberLiteral));
+            struct Result arg = eval_expr(args->elements[0], body);
+            result->num_lit->value = arg.value->type == ARRAY || arg.value->type == TUPLE || arg.value->type == RAW_LIST;
+            if (arg.is_new) free_expr(arg.value);
+
+            return result;
         }
     }
     struct Result callee_res = eval_expr(callee, body);
