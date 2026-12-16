@@ -233,6 +233,7 @@ struct Body *duplicate_body(struct Body *body) {
                 body2->lines[i]->if_else->branches[j] = malloc(sizeof(struct IfStatement));
                 body2->lines[i]->if_else->branches[j]->condition = body->lines[i]->if_else->branches[j]->condition;
                 body2->lines[i]->if_else->branches[j]->body = duplicate_body(body->lines[i]->if_else->branches[j]->body);
+                body2->lines[i]->if_else->branches[j]->body->owner = body2;
             }
         } else if (body->lines[i]->type == WHILE) {
             body2->lines[i] = malloc(sizeof(struct Line));
@@ -240,6 +241,7 @@ struct Body *duplicate_body(struct Body *body) {
             body2->lines[i]->while_loop = malloc(sizeof(struct While));
             body2->lines[i]->while_loop->condition = body->lines[i]->while_loop->condition;
             body2->lines[i]->while_loop->body = duplicate_body(body->lines[i]->while_loop->body);
+            body2->lines[i]->while_loop->body->owner = body2;
         } else if (body->lines[i]->type == FOR) {
             body2->lines[i] = malloc(sizeof(struct Line));
             body2->lines[i]->type = FOR;
@@ -247,6 +249,7 @@ struct Body *duplicate_body(struct Body *body) {
             body2->lines[i]->for_loop->iterable = body->lines[i]->for_loop->iterable;
             body2->lines[i]->for_loop->iterator = body->lines[i]->for_loop->iterator;
             body2->lines[i]->for_loop->body = duplicate_body(body->lines[i]->for_loop->body);
+            body2->lines[i]->for_loop->body->owner = body2;
         } else body2->lines[i] = body->lines[i];
     }
     return body2;

@@ -1090,36 +1090,25 @@ struct Expression *execute_body(struct Body *body) {
             expr->type = line->type == BREAK ? _BREAK : _CONTINUE;
             return expr;
         } else if (line->type == WHILE) {
-            struct Body *old_owner = line->while_loop->body->owner;
-            line->while_loop->body->owner = body;
             while (expr_to_bool(line->while_loop->condition, body)) {
                 struct Expression *result = execute_body(line->while_loop->body);
                 if (result->type == _BREAK) {
                     free_expr(result);
                     break;
                 }
-                if (result->type != _CONTINUE && result->type != EMPTY) {
-                    line->while_loop->body->owner = old_owner;
-                    return result;
-                }
+                if (result->type != _CONTINUE && result->type != EMPTY) return result;
                 free_expr(result);
             }
-            line->while_loop->body->owner = old_owner;
         } else if (line->type == IF) {
             for (int l = 0; l < line->if_else->num_branches; l++) {
                 if (expr_to_bool(line->if_else->branches[l]->condition, body)) {
-                    struct Body *old_owner = line->if_else->branches[l]->body->owner;
-                    line->if_else->branches[l]->body->owner = body;
                     struct Expression *result = execute_body(line->if_else->branches[l]->body);
-                    line->if_else->branches[l]->body->owner = old_owner;
                     if (result->type != EMPTY) return result;
                     free_expr(result);
                     break;
                 }
             }
         } else if (line->type == FOR) {
-            struct Body *old_owner = line->for_loop->body->owner;
-            line->for_loop->body->owner = body;
             if (line->for_loop->iterable->type == BIN_OP && strlen(line->for_loop->iterable->bin_op->op) == 2 && strcmp(line->for_loop->iterable->bin_op->op, "..") == 0) {
                 struct Result left= eval_expr(line->for_loop->iterable->bin_op->left, body);
                 struct Result right= eval_expr(line->for_loop->iterable->bin_op->right, body);
@@ -1144,13 +1133,9 @@ struct Expression *execute_body(struct Body *body) {
                         free_expr(result);
                         break;
                     }
-                    if (result->type != _CONTINUE && result->type != EMPTY) {
-                        line->for_loop->body->owner = old_owner;
-                        return result;
-                    }
+                    if (result->type != _CONTINUE && result->type != EMPTY) return result;
                     free_expr(result);
                 }
-                line->for_loop->body->owner = old_owner;
                 continue;
             }
             struct RawList *list;
@@ -1174,13 +1159,11 @@ struct Expression *execute_body(struct Body *body) {
                     break;
                 }
                 if (result->type != _CONTINUE && result->type != EMPTY) {
-                    line->for_loop->body->owner = old_owner;
                     if (iterable.is_new) free_expr(iterable.value);
                     return result;
                 }
                 free_expr(result);
             }
-            line->for_loop->body->owner = old_owner;
             if (iterable.is_new) {
                 free(list->elements);
                 free(list);
