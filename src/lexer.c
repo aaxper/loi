@@ -316,7 +316,7 @@ void get_tokens() {
             token->type = OP;
             token->pos = i;
 
-            if (is_operator(source[i]) < 7)
+            if (is_operator(source[i]) < 7 || source[i] == '?')
                 i++;
             else
                 do i++;
